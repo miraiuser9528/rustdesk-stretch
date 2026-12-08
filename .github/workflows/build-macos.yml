@@ -63,8 +63,6 @@ env:
   SIGN_BASE_URL: "${{ secrets.SIGN_BASE_URL }}-2"
 
 jobs:
-
-jobs:
   generate-bridge:
     uses: ./.github/workflows/bridge.yml
 
