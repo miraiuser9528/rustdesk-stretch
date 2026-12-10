@@ -139,7 +139,16 @@ jobs:
 
       - name: Install build runtime
         run: |
-          brew install llvm create-dmg
+          brew install create-dmg
+          # Homebrew has no Intel bottle for llvm and building it from source exceeds the 6 hour job limit,
+          # so the Intel job uses the libclang that ships with Xcode.
+          if [ "${{ matrix.job.arch }}" = "x86_64" ]; then
+              LIBCLANG_DIR="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
+              test -f "$LIBCLANG_DIR/libclang.dylib"
+              echo "LIBCLANG_PATH=$LIBCLANG_DIR" >> "$GITHUB_ENV"
+          else
+              brew install llvm
+          fi
           # pkg-config is handled in a separate step, because it may be already installed by `macos-latest`(14.7.1) runner
           if command -v pkg-config &>/dev/null; then
               echo "pkg-config is already installed"
