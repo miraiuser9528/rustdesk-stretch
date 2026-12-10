@@ -1566,15 +1566,41 @@ class FfiModel with ChangeNotifier {
     } catch (e) {
       //
     }
-    await tryMoveToScreenAndSetFullscreen(screenRectList[0]);
-
     final length = _pi.displays.length < screenRectList.length
         ? _pi.displays.length
         : screenRectList.length;
+    final screens = _matchScreens(_pi.displays, screenRectList, length);
+    await tryMoveToScreenAndSetFullscreen(screens[0]);
+
     for (var i = 1; i < length; i++) {
-      openMonitorInNewTabOrWindow(i, peerId, _pi,
-          screenRect: screenRectList[i]);
+      openMonitorInNewTabOrWindow(i, peerId, _pi, screenRect: screens[i]);
     }
+  }
+
+  // Claude Desk: pick a local screen for each of the first `length` remote
+  // displays. Upstream pairs them by index, which can put a portrait display on
+  // a landscape screen. Here the orientation has to match where it can, and
+  // displays of the same orientation keep their left-to-right order.
+  List<Rect> _matchScreens(
+      List<Display> displays, List<Rect> screens, int length) {
+    int leftToRight(double ax, double ay, double bx, double by) =>
+        ax != bx ? ax.compareTo(bx) : ay.compareTo(by);
+    final remote = List<int>.generate(length, (i) => i)
+      ..sort((a, b) => leftToRight(
+          displays[a].x, displays[a].y, displays[b].x, displays[b].y));
+    final free = List<Rect>.from(screens)
+      ..sort((a, b) => leftToRight(a.left, a.top, b.left, b.top));
+    final result = List<Rect?>.filled(length, null);
+    for (final i in remote) {
+      final portrait = displays[i].height > displays[i].width;
+      final j = free.indexWhere((r) => (r.height > r.width) == portrait);
+      if (j >= 0) result[i] = free.removeAt(j);
+    }
+    // No screen of that orientation left: take the next free one.
+    for (final i in remote) {
+      result[i] ??= free.removeAt(0);
+    }
+    return result.cast<Rect>();
   }
 
   tryShowAndroidActionsOverlay({int delayMSecs = 10}) {
