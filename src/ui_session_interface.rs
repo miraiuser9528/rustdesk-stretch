@@ -1874,6 +1874,16 @@ impl<T: InvokeUiSession> Interface for Session<T> {
             );
         }
         self.on_connected(self.lc.read().unwrap().conn_type);
+        // Claude Desk saves `privacy_mode` for this peer before connecting: turn it on now.
+        if !self.is_file_transfer()
+            && !self.is_port_forward()
+            && !self.is_terminal()
+            && !self.is_view_camera()
+            && self.lc.read().unwrap().is_privacy_mode_supported()
+            && self.get_toggle_option("privacy-mode".to_owned())
+        {
+            self.toggle_privacy_mode("".to_owned(), true);
+        }
         #[cfg(windows)]
         {
             let mut path = std::env::temp_dir();
