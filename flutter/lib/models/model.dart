@@ -963,6 +963,10 @@ class FfiModel with ChangeNotifier {
       showRelayHintDialog(sessionId, type, title, text, dialogManager, peerId);
     } else if (text == kMsgboxTextWaitingForImage) {
       showConnectedWaitingForImage(dialogManager, sessionId, type, title, text);
+    } else if (title == 'Privacy mode' &&
+        (text == 'Enter privacy mode' || text == 'Exit privacy mode')) {
+      // Claude Desk turns privacy mode on by itself, so success must not wait for a click.
+      showToast(translate(text));
     } else if (title == 'Privacy mode') {
       final hasRetry = evt['hasRetry'] == 'true';
       showPrivacyFailedDialog(

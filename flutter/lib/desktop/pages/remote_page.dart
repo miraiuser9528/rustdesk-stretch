@@ -1012,6 +1012,38 @@ class _RemotePageState extends State<RemotePage>
             QualityMonitor(_ffi.qualityMonitorModel), null, null),
       ),
     );
+    // Claude Desk: keep showing that the remote screen is blacked out.
+    // Clicks go through it to the remote desktop.
+    paints.add(
+      Positioned(
+        left: 8,
+        bottom: 8,
+        child: IgnorePointer(
+          child: Obx(() => PrivacyModeState.find(widget.id).isEmpty
+              ? Offstage()
+              : Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: Colors.black45,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.lock, size: 11, color: Colors.white70),
+                      const SizedBox(width: 3),
+                      Text(
+                        translate('Privacy mode'),
+                        style: const TextStyle(
+                            fontSize: 11, color: Colors.white70),
+                      ),
+                    ],
+                  ),
+                )),
+        ),
+      ),
+    );
     return Stack(
       children: paints,
     );
