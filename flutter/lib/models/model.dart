@@ -963,6 +963,9 @@ class FfiModel with ChangeNotifier {
       showRelayHintDialog(sessionId, type, title, text, dialogManager, peerId);
     } else if (text == kMsgboxTextWaitingForImage) {
       showConnectedWaitingForImage(dialogManager, sessionId, type, title, text);
+    } else if (title == 'Claude Desk') {
+      // A notice from the controlled side, e.g. that an older connection was ended.
+      showToast(text, timeout: const Duration(seconds: 6));
     } else if (title == 'Privacy mode' &&
         (text == 'Enter privacy mode' || text == 'Exit privacy mode')) {
       // Claude Desk turns privacy mode on by itself, so success must not wait for a click.

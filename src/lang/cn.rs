@@ -291,7 +291,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Help", "帮助"),
         ("Failed", "失败"),
         ("Succeeded", "成功"),
-        ("Someone turns on privacy mode, exit", "其他用户使用隐私模式，退出"),
+        ("Someone turns on privacy mode, exit", "另一台设备连了进来，本次连接已断开"),
         ("Unsupported", "不支持"),
         ("Peer denied", "被控端拒绝"),
         ("Peer exit", "被控端退出"),

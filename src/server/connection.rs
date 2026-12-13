@@ -1412,15 +1412,14 @@ impl Connection {
 
     // The newest remote control connection wins: end the one holding privacy mode instead
     // of refusing this one. Only call this once the peer is authorized.
-    fn take_over_privacy_mode(&self) {
+    // Returns the name of the peer that was disconnected.
+    fn take_over_privacy_mode(&self) -> Option<String> {
         if !privacy_mode::is_in_privacy_mode() {
-            return;
+            return None;
         }
-        let Some(holder) = privacy_mode::get_privacy_mode_conn_id() else {
-            return;
-        };
+        let holder = privacy_mode::get_privacy_mode_conn_id()?;
         if holder == self.inner.id() {
-            return;
+            return None;
         }
         log::info!(
             "#{} takes over from #{}, which holds privacy mode",
@@ -1431,14 +1430,15 @@ impl Connection {
         if let Some(Err(e)) = privacy_mode::turn_off_privacy(holder, None) {
             log::error!("Failed to turn off the privacy mode of #{}: {}", holder, e);
         }
-        if let Some(c) = AUTHED_CONNS
-            .lock()
-            .unwrap()
-            .iter()
-            .find(|c| c.conn_id == holder)
-        {
-            c.sender.send(ipc::Data::Close).ok();
-        }
+        let conns = AUTHED_CONNS.lock().unwrap();
+        let c = conns.iter().find(|c| c.conn_id == holder)?;
+        c.sender.send(ipc::Data::Close).ok();
+        let key = &c.session_key;
+        Some(if key.name.is_empty() {
+            key.peer_id.clone()
+        } else {
+            key.name.clone()
+        })
     }
 
     async fn check_whitelist(&mut self, addr: &SocketAddr) -> bool {
@@ -1953,9 +1953,11 @@ impl Connection {
             self.tx_from_authed.clone(),
             self.lr.clone(),
         ));
-        if auth_conn_type == AuthConnType::Remote {
-            self.take_over_privacy_mode();
-        }
+        let took_over = if auth_conn_type == AuthConnType::Remote {
+            self.take_over_privacy_mode()
+        } else {
+            None
+        };
         self.session_last_recv_time = SESSIONS
             .lock()
             .unwrap()
@@ -2218,6 +2220,16 @@ impl Connection {
         msg_out.set_login_response(res);
         self.send(msg_out).await;
         self.update_scoped_login_options().await;
+        if let Some(name) = took_over {
+            let mut msg_out = Message::new();
+            msg_out.set_message_box(MessageBox {
+                msgtype: "info".to_owned(),
+                title: "Claude Desk".to_owned(),
+                text: format!("已断开之前 {} 的连接", name),
+                ..Default::default()
+            });
+            self.send(msg_out).await;
+        }
         if let Some((dir, show_hidden)) = self.file_transfer.clone() {
             self.keyboard = false;
             let is_existing_dir = !dir.is_empty() && std::path::Path::new(&dir).is_dir();
