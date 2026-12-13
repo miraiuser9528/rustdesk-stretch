@@ -1410,13 +1410,34 @@ impl Connection {
         self.send(msg_out).await;
     }
 
-    async fn check_privacy_mode_on(&mut self) -> bool {
-        if privacy_mode::is_in_privacy_mode() {
-            self.send_login_error("Someone turns on privacy mode, exit")
-                .await;
-            false
-        } else {
-            true
+    // The newest remote control connection wins: end the one holding privacy mode instead
+    // of refusing this one. Only call this once the peer is authorized.
+    fn take_over_privacy_mode(&self) {
+        if !privacy_mode::is_in_privacy_mode() {
+            return;
+        }
+        let Some(holder) = privacy_mode::get_privacy_mode_conn_id() else {
+            return;
+        };
+        if holder == self.inner.id() {
+            return;
+        }
+        log::info!(
+            "#{} takes over from #{}, which holds privacy mode",
+            self.inner.id(),
+            holder
+        );
+        // Release it here so that this connection can turn it on right away.
+        if let Some(Err(e)) = privacy_mode::turn_off_privacy(holder, None) {
+            log::error!("Failed to turn off the privacy mode of #{}: {}", holder, e);
+        }
+        if let Some(c) = AUTHED_CONNS
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|c| c.conn_id == holder)
+        {
+            c.sender.send(ipc::Data::Close).ok();
         }
     }
 
@@ -1932,6 +1953,9 @@ impl Connection {
             self.tx_from_authed.clone(),
             self.lr.clone(),
         ));
+        if auth_conn_type == AuthConnType::Remote {
+            self.take_over_privacy_mode();
+        }
         self.session_last_recv_time = SESSIONS
             .lock()
             .unwrap()
@@ -2973,11 +2997,7 @@ impl Connection {
                     let (addr, _is_rdp) = Self::normalize_port_forward_target(&mut pf);
                     self.port_forward_address = addr;
                 }
-                _ => {
-                    if !self.check_privacy_mode_on().await {
-                        return false;
-                    }
-                }
+                _ => {}
             }
 
             self.stream.set_send_timeout(
