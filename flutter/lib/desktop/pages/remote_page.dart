@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/material.dart';
@@ -958,6 +959,31 @@ class _RemotePageState extends State<RemotePage>
     );
   }
 
+  void _confirmPrivacyOff() {
+    _ffi.dialogManager.show((setState, close, context) {
+      void off() {
+        final implKey = PrivacyModeState.find(widget.id).value;
+        if (implKey.isNotEmpty) {
+          togglePrivacyModeTime = DateTime.now();
+          bind.sessionTogglePrivacyMode(
+              sessionId: sessionId, implKey: implKey, on: false);
+        }
+        close();
+      }
+
+      return CustomAlertDialog(
+        title: Text(translate('Privacy mode')),
+        content: const Text('关闭隐私模式？对方电脑的屏幕会重新显示。'),
+        actions: [
+          dialogButton('Cancel', onPressed: close, isOutline: true),
+          dialogButton('OK', onPressed: off),
+        ],
+        onSubmit: off,
+        onCancel: close,
+      );
+    });
+  }
+
   Widget getBodyForDesktop(BuildContext context) {
     var paints = <Widget>[
       MouseRegion(
@@ -1013,35 +1039,11 @@ class _RemotePageState extends State<RemotePage>
       ),
     );
     // Claude Desk: keep showing that the remote screen is blacked out.
-    // Clicks go through it to the remote desktop.
     paints.add(
-      Positioned(
-        left: 8,
-        bottom: 8,
-        child: IgnorePointer(
-          child: Obx(() => PrivacyModeState.find(widget.id).isEmpty
-              ? Offstage()
-              : Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: Colors.black45,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.lock, size: 11, color: Colors.white70),
-                      const SizedBox(width: 3),
-                      Text(
-                        translate('Privacy mode'),
-                        style: const TextStyle(
-                            fontSize: 11, color: Colors.white70),
-                      ),
-                    ],
-                  ),
-                )),
-        ),
+      Positioned.fill(
+        child: Obx(() => PrivacyModeState.find(widget.id).isEmpty
+            ? Offstage()
+            : _PrivacyLabel(onTap: _confirmPrivacyOff)),
       ),
     );
     return Stack(
@@ -1051,6 +1053,72 @@ class _RemotePageState extends State<RemotePage>
 
   @override
   bool get wantKeepAlive => true;
+}
+
+/// The "privacy mode is on" label. It starts at the middle of the left edge, can be
+/// dragged out of the way, and turns privacy mode off when clicked.
+class _PrivacyLabel extends StatefulWidget {
+  final VoidCallback onTap;
+  const _PrivacyLabel({required this.onTap});
+
+  @override
+  State<_PrivacyLabel> createState() => _PrivacyLabelState();
+}
+
+class _PrivacyLabelState extends State<_PrivacyLabel> {
+  // Where it was last dragged to, as a share of the free space.
+  static Offset _at = const Offset(0, 0.5);
+  static const _size = Size(84, 22);
+  bool _hover = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, constraints) {
+      final w = max(constraints.maxWidth - _size.width, 1.0);
+      final h = max(constraints.maxHeight - _size.height, 1.0);
+      return Stack(children: [
+        Positioned(
+          left: _at.dx * w,
+          top: _at.dy * h,
+          width: _size.width,
+          height: _size.height,
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            onEnter: (_) => setState(() => _hover = true),
+            onExit: (_) => setState(() => _hover = false),
+            child: GestureDetector(
+              onTap: widget.onTap,
+              onPanUpdate: (d) => setState(() => _at = Offset(
+                  (_at.dx + d.delta.dx / w).clamp(0.0, 1.0),
+                  (_at.dy + d.delta.dy / h).clamp(0.0, 1.0))),
+              child: Opacity(
+                opacity: _hover ? 1.0 : 0.4,
+                child: Container(
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: Colors.black54,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.lock, size: 11, color: Colors.white),
+                      const SizedBox(width: 3),
+                      Text(
+                        translate('Privacy mode'),
+                        style: const TextStyle(
+                            fontSize: 11, color: Colors.white),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ]);
+    });
+  }
 }
 
 /// Tracks view size and DPR to update CanvasModel.updateViewStyle()

@@ -1150,6 +1150,21 @@ impl Connection {
                 },
                 Some(data) = rx_from_authed.recv() => {
                     match data {
+                        ipc::Data::CloseReason(reason) => {
+                            conn.send_close_reason_no_retry(&reason).await;
+                            conn.on_close("another device connected", true).await;
+                            break;
+                        }
+                        ipc::Data::Notice(text) => {
+                            let mut msg_out = Message::new();
+                            msg_out.set_message_box(MessageBox {
+                                msgtype: "info".to_owned(),
+                                title: "Claude Desk".to_owned(),
+                                text,
+                                ..Default::default()
+                            });
+                            conn.send(msg_out).await;
+                        }
                         ipc::Data::Close => {
                             conn.send(crate::common::make_privacy_mode_msg(
                                 back_notification::PrivacyModeState::PrvOnByOther,
@@ -1411,34 +1426,68 @@ impl Connection {
     }
 
     // The newest remote control connection wins: end the one holding privacy mode instead
-    // of refusing this one. Only call this once the peer is authorized.
-    // Returns the name of the peer that was disconnected.
+    // of refusing this one, and tell the other controlling devices who came in. The same
+    // device reconnecting replaces its old connection silently.
+    // Only call this once the peer is authorized.
+    // Returns the name of the other device that was disconnected.
     fn take_over_privacy_mode(&self) -> Option<String> {
-        if !privacy_mode::is_in_privacy_mode() {
-            return None;
-        }
-        let holder = privacy_mode::get_privacy_mode_conn_id()?;
-        if holder == self.inner.id() {
-            return None;
-        }
-        log::info!(
-            "#{} takes over from #{}, which holds privacy mode",
-            self.inner.id(),
-            holder
-        );
-        // Release it here so that this connection can turn it on right away.
-        if let Some(Err(e)) = privacy_mode::turn_off_privacy(holder, None) {
-            log::error!("Failed to turn off the privacy mode of #{}: {}", holder, e);
-        }
-        let conns = AUTHED_CONNS.lock().unwrap();
-        let c = conns.iter().find(|c| c.conn_id == holder)?;
-        c.sender.send(ipc::Data::Close).ok();
-        let key = &c.session_key;
-        Some(if key.name.is_empty() {
-            key.peer_id.clone()
+        let me = self.inner.id();
+        let holder = if privacy_mode::is_in_privacy_mode() {
+            privacy_mode::get_privacy_mode_conn_id().filter(|id| *id != me)
         } else {
-            key.name.clone()
-        })
+            None
+        };
+        if let Some(holder) = holder {
+            log::info!(
+                "#{} takes over from #{}, which holds privacy mode",
+                me,
+                holder
+            );
+            // Release it here so that this connection can turn it on right away.
+            if let Some(Err(e)) = privacy_mode::turn_off_privacy(holder, None) {
+                log::error!("Failed to turn off the privacy mode of #{}: {}", holder, e);
+            }
+        }
+        let name = |key: &SessionKey| {
+            if key.name.is_empty() {
+                key.peer_id.clone()
+            } else {
+                key.name.clone()
+            }
+        };
+        let who = format!(
+            "{}（{}，ID {}，IP {}）",
+            name(&self.session_key()),
+            self.lr.my_platform,
+            self.lr.my_id,
+            self.ip
+        );
+        let mut replaced = None;
+        let conns = AUTHED_CONNS.lock().unwrap();
+        for c in conns
+            .iter()
+            .filter(|c| c.conn_id != me && c.conn_type == AuthConnType::Remote)
+        {
+            let same_device = c.session_key.peer_id == self.lr.my_id;
+            if Some(c.conn_id) == holder {
+                let data = if same_device {
+                    ipc::Data::Close
+                } else {
+                    replaced = Some(name(&c.session_key));
+                    // "manually" keeps the other side from reconnecting and taking it back.
+                    ipc::Data::CloseReason(format!(
+                        "{} 连了进来，本次连接已断开 (closed manually)",
+                        who
+                    ))
+                };
+                c.sender.send(data).ok();
+            } else if !same_device {
+                c.sender
+                    .send(ipc::Data::Notice(format!("{} 也连进来了", who)))
+                    .ok();
+            }
+        }
+        replaced
     }
 
     async fn check_whitelist(&mut self, addr: &SocketAddr) -> bool {

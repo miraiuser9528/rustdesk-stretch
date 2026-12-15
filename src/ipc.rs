@@ -374,6 +374,8 @@ pub enum Data {
     MouseMoveTime(i64),
     Authorize,
     Close,
+    CloseReason(String),
+    Notice(String),
     #[cfg(windows)]
     SAS,
     UserSid(Option<u32>),
