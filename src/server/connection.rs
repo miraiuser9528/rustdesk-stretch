@@ -1152,7 +1152,7 @@ impl Connection {
                     match data {
                         ipc::Data::CloseReason(reason) => {
                             conn.send_close_reason_no_retry(&reason).await;
-                            conn.on_close("another device connected", true).await;
+                            conn.on_close("another connection took over", false).await;
                             break;
                         }
                         ipc::Data::Notice(text) => {
@@ -1469,19 +1469,25 @@ impl Connection {
             .filter(|c| c.conn_id != me && c.conn_type == AuthConnType::Remote)
         {
             let same_device = c.session_key.peer_id == self.lr.my_id;
-            if Some(c.conn_id) == holder {
-                let data = if same_device {
-                    ipc::Data::Close
-                } else {
-                    replaced = Some(name(&c.session_key));
-                    // "manually" keeps the other side from reconnecting and taking it back.
-                    ipc::Data::CloseReason(format!(
+            if same_device {
+                // An older connection from the same device is a leftover of a reconnect
+                // (or a second window). End it for good: if it were allowed to retry, the
+                // two would keep replacing each other and piling up.
+                // "manually" keeps the other side from reconnecting.
+                c.sender
+                    .send(ipc::Data::CloseReason(
+                        "本机的另一个连接接替了本次连接 (closed manually)".to_owned(),
+                    ))
+                    .ok();
+            } else if Some(c.conn_id) == holder {
+                replaced = Some(name(&c.session_key));
+                c.sender
+                    .send(ipc::Data::CloseReason(format!(
                         "{} 连了进来，本次连接已断开 (closed manually)",
                         who
-                    ))
-                };
-                c.sender.send(data).ok();
-            } else if !same_device {
+                    )))
+                    .ok();
+            } else {
                 c.sender
                     .send(ipc::Data::Notice(format!("{} 也连进来了", who)))
                     .ok();
